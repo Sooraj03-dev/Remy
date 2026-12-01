@@ -28,8 +28,7 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="thriftyowl"/>
-        <data android:scheme="campusmarketplace"/>
-        <data android:scheme="com.unimart.campusmarketplace"/>
+        <data android:scheme="com.remy.campusmarketplace"/>
       </intent-filter>
     </activity>
     <activity android:name="com.facebook.react.devsupport.DevSettingsActivity" android:exported="false"/>

@@ -1,7 +1,7 @@
 // mobile/app/(tabs)/chats.tsx
 // Chats screen — Live buyer–seller order conversations with auto-refresh
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,9 @@ export default function ChatsScreen() {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+  const hasConversationsRef = useRef(false);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,30 +47,33 @@ export default function ChatsScreen() {
       setLoading(true);
     }
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) return;
       const data = await fetchConversations(token);
       setConversations(data);
+      hasConversationsRef.current = data.length > 0;
       setError(null);
     } catch (err) {
-      if (conversations.length === 0) {
-        setError(err instanceof Error ? err.message : 'Could not load conversations.');
+      const msg = err instanceof Error ? err.message : 'Could not load conversations.';
+      console.warn('[Chats load error]', msg);
+      if (!hasConversationsRef.current) {
+        setError(msg);
       }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [getToken, isLoaded, isSignedIn, conversations.length]);
+  }, [isLoaded, isSignedIn]);
 
   // Auto-refresh conversations when screen is in focus
   useFocusEffect(
     useCallback(() => {
-      loadConversations(conversations.length === 0);
+      loadConversations(!hasConversationsRef.current);
       const interval = setInterval(() => {
         loadConversations(false);
       }, 4000);
       return () => clearInterval(interval);
-    }, [loadConversations, conversations.length])
+    }, [loadConversations])
   );
 
   const onRefresh = useCallback(() => {

@@ -1,7 +1,7 @@
 // mobile/app/product/[id].tsx
 // Product details screen — Displays live product data, seller details, and status badges
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,7 +21,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '@clerk/clerk-expo';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 import {
   AppIcon,
   ClayButton,
@@ -40,6 +40,7 @@ import { Colors, Spacing, Radius, Typography, FontFamily } from '@constants/them
 import { Copy } from '@constants/copy';
 import {
   fetchProductById,
+  fetchMyProfile,
   addToWishlist,
   removeFromWishlist,
   checkWishlist,
@@ -58,7 +59,10 @@ const conditionLabel: Record<string, string> = {
 export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { getToken, userId } = useAuth();
+  const { getToken } = useAuth();
+  const { user } = useUser();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -70,6 +74,7 @@ export default function ProductDetailsScreen() {
   });
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [myProfileId, setMyProfileId] = useState<string | null>(null);
   const [inWishlist, setInWishlist] = useState(false);
   const [wishlistLoading, setWishlistLoading] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -86,7 +91,7 @@ export default function ProductDetailsScreen() {
     if (!product) return;
     setChatStarting(true);
     try {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (!token) {
         Alert.alert('Sign In Required', 'Please sign in to message the seller.');
         return;
@@ -94,7 +99,9 @@ export default function ProductDetailsScreen() {
       const result = await startConversationWithSeller(token, product.id);
       router.push(`/chat/${result.orderId}`);
     } catch (err) {
-      Alert.alert('Chat Error', err instanceof Error ? err.message : 'Could not open chat.');
+      const msg = err instanceof Error ? err.message : 'Could not open chat.';
+      console.warn('[Chat start error]', { productId: product.id, error: msg });
+      Alert.alert('Chat Error', msg);
     } finally {
       setChatStarting(false);
     }
@@ -130,11 +137,12 @@ export default function ProductDetailsScreen() {
     if (!id) return;
     setError(null);
     try {
-      const token = await getToken().catch(() => null);
+      const token = await getTokenRef.current().catch(() => null);
       const data = await fetchProductById(id, token);
       setProduct(data);
       if (token) {
         checkWishlist(token, id).then((res) => setInWishlist(res.inWishlist)).catch(() => {});
+        fetchMyProfile(token).then((p) => setMyProfileId(p.id)).catch(() => {});
       }
     } catch (err) {
       const msg =
@@ -145,7 +153,7 @@ export default function ProductDetailsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, getToken]);
+  }, [id]);
 
   const handleToggleWishlist = async () => {
     if (!id) return;
@@ -205,7 +213,11 @@ export default function ProductDetailsScreen() {
     );
   }
 
-  const isOwner = product.sellerEmail && product.sellerId === userId;
+  const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase();
+  const isOwner = Boolean(
+    (myProfileId && product.sellerId === myProfileId) ||
+    (userEmail && product.sellerEmail && product.sellerEmail.toLowerCase() === userEmail),
+  );
 
   return (
     <View style={styles.container}>

@@ -2,11 +2,12 @@
 // Order management routes — Real database transactions and order lifecycle
 
 import { Router } from 'express';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, ne, desc, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { protect, getAuthContext } from '../middleware/auth';
 import { getDb } from '../config/db';
 import { orders, products, users } from '../db/schema';
+import { resolveOrSyncDbUser } from '../utils/resolveUser';
 import { createNotification } from './notifications';
 import type { Order, OrderStatus } from '../../../shared/types';
 
@@ -86,7 +87,7 @@ ordersRouter.post('/', protect, async (req, res, next) => {
     const db = getDb();
 
     // 1. Resolve Buyer User Record
-    const [buyer] = await db.select().from(users).where(eq(users.clerkId, userId));
+    const buyer = await resolveOrSyncDbUser(userId);
     if (!buyer) {
       res.status(404).json({ success: false, error: 'BUYER_NOT_FOUND', message: 'User profile not found.' });
       return;
@@ -199,7 +200,7 @@ ordersRouter.get('/', protect, async (req, res, next) => {
     const { userId } = getAuthContext(req);
     const db = getDb();
 
-    const [buyer] = await db.select().from(users).where(eq(users.clerkId, userId!));
+    const buyer = await resolveOrSyncDbUser(userId!);
     if (!buyer) {
       res.status(200).json({ success: true, data: [] });
       return;
@@ -214,7 +215,7 @@ ordersRouter.get('/', protect, async (req, res, next) => {
       .from(orders)
       .innerJoin(products, eq(orders.productId, products.id))
       .innerJoin(users, eq(orders.sellerId, users.id))
-      .where(eq(orders.buyerId, buyer.id))
+      .where(and(eq(orders.buyerId, buyer.id), ne(orders.status, 'inquiry')))
       .orderBy(desc(orders.createdAt));
 
     const data = (records as any[]).map((r) =>
@@ -241,7 +242,7 @@ ordersRouter.get('/seller', protect, async (req, res, next) => {
     const { userId } = getAuthContext(req);
     const db = getDb();
 
-    const [seller] = await db.select().from(users).where(eq(users.clerkId, userId!));
+    const seller = await resolveOrSyncDbUser(userId!);
     if (!seller) {
       res.status(200).json({ success: true, data: [] });
       return;
@@ -256,7 +257,7 @@ ordersRouter.get('/seller', protect, async (req, res, next) => {
       .from(orders)
       .innerJoin(products, eq(orders.productId, products.id))
       .innerJoin(users, eq(orders.buyerId, users.id))
-      .where(eq(orders.sellerId, seller.id))
+      .where(and(eq(orders.sellerId, seller.id), ne(orders.status, 'inquiry')))
       .orderBy(desc(orders.createdAt));
 
     const data = (records as any[]).map((r) =>
@@ -280,10 +281,16 @@ ordersRouter.get('/seller', protect, async (req, res, next) => {
  */
 ordersRouter.get('/:id', protect, async (req, res, next) => {
   try {
+    const idCheck = z.string().uuid().safeParse(req.params.id);
+    if (!idCheck.success) {
+      res.status(400).json({ success: false, error: 'VALIDATION_ERROR', message: 'Invalid order ID format.' });
+      return;
+    }
+
     const { userId, role } = getAuthContext(req);
     const db = getDb();
 
-    const [currentUser] = await db.select().from(users).where(eq(users.clerkId, userId!));
+    const currentUser = userId ? await resolveOrSyncDbUser(userId) : null;
     if (!currentUser) {
       res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'User not found.' });
       return;
@@ -351,7 +358,7 @@ ordersRouter.patch('/:id/status', protect, async (req, res, next) => {
       return;
     }
 
-    const [currentUser] = await db.select().from(users).where(eq(users.clerkId, userId!));
+    const currentUser = userId ? await resolveOrSyncDbUser(userId) : null;
     if (!currentUser) {
       res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'User not found.' });
       return;

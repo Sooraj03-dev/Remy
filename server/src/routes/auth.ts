@@ -47,26 +47,34 @@ authRouter.post('/sync', protect, async (req, res, next) => {
 
     const db = getDb();
 
-    // Check if user already exists
-    const [existing] = await db
+    // Check if user already exists by clerkId or email
+    let [existing] = await db
       .select()
       .from(users)
       .where(eq(users.clerkId, userId));
 
+    if (!existing) {
+      [existing] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, email));
+    }
+
     let syncedUser;
 
     if (existing) {
-      // Update details while strictly preserving the role
+      // Update details (and clerkId if re-linked by email) while strictly preserving role
       const [updated] = await db
         .update(users)
         .set({
+          clerkId: userId,
           fullName,
           email,
           university: university ?? existing.university,
           avatarUrl: avatarUrl ?? existing.avatarUrl,
           updatedAt: new Date(),
         })
-        .where(eq(users.clerkId, userId))
+        .where(eq(users.id, existing.id))
         .returning();
       syncedUser = updated;
     } else {

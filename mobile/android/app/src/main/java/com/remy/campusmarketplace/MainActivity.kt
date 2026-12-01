@@ -1,4 +1,4 @@
-package com.unimart.campusmarketplace
+package com.remy.campusmarketplace
 
 import android.os.Build
 import android.os.Bundle

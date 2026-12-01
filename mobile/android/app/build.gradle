@@ -109,9 +109,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.unimart.campusmarketplace'
+    namespace 'com.remy.campusmarketplace'
     defaultConfig {
-        applicationId 'com.unimart.campusmarketplace'
+        applicationId 'com.remy.campusmarketplace'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RemyMascot } from '@components/ui/RemyMascot';
 import { RemyFormError, useRemyFormFeedback } from '@components/ui/RemyFormError';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useAuth } from '@clerk/clerk-expo';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 import {
   AppIcon,
   ClayHeader,
@@ -35,6 +35,7 @@ import { Colors, Spacing, Radius, Typography, FontSize, FontFamily } from '@cons
 import { Copy } from '@constants/copy';
 import {
   fetchProductById,
+  fetchMyProfile,
   createOrder,
   fetchMeetupLocations,
   initiatePayment,
@@ -48,9 +49,11 @@ export default function CheckoutScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { getToken, userId } = useAuth();
+  const { getToken } = useAuth();
+  const { user } = useUser();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [myProfileId, setMyProfileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [meetupLocation, setMeetupLocation] = useState('');
@@ -66,12 +69,14 @@ export default function CheckoutScreen() {
     if (!id) return;
     try {
       const token = await getToken();
-      const [productData, locationsData] = await Promise.all([
+      const [productData, locationsData, profileData] = await Promise.all([
         fetchProductById(id, token),
         fetchMeetupLocations().catch(() => []),
+        token ? fetchMyProfile(token).catch(() => null) : Promise.resolve(null),
       ]);
       setProduct(productData);
       setCertifiedLocations(locationsData);
+      if (profileData) setMyProfileId(profileData.id);
       if (productData.campusLocation) {
         setMeetupLocation(productData.campusLocation);
       } else if (locationsData.length > 0) {
@@ -92,7 +97,12 @@ export default function CheckoutScreen() {
     if (!product || !id) return;
     setError(null);
 
-    if (product.sellerEmail && product.sellerId === userId) {
+    const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase();
+    const isOwnListing = Boolean(
+      (myProfileId && product.sellerId === myProfileId) ||
+      (userEmail && product.sellerEmail && product.sellerEmail.toLowerCase() === userEmail),
+    );
+    if (isOwnListing) {
       setError('You cannot place an order for your own listing.');
       return;
     }

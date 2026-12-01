@@ -18,10 +18,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.unimart.campusmarketplace"
+      "bundleIdentifier": "com.remy.campusmarketplace"
     },
     "android": {
-      "package": "com.unimart.campusmarketplace",
+      "package": "com.remy.campusmarketplace",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#C47B48",

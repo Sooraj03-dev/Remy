@@ -13,6 +13,7 @@ import {
   TextInput,
   ScrollView,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
@@ -46,12 +47,15 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { getToken } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const [order, setOrder] = useState<Order | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const flatListRef = useRef<FlatList>(null);
   const inputRef = useRef<TextInput>(null);
@@ -59,8 +63,11 @@ export default function ChatScreen() {
   const loadData = useCallback(async (isInitial = false) => {
     if (!orderId) return;
     try {
-      const token = await getToken();
-      if (!token) return;
+      const token = await getTokenRef.current();
+      if (!token) {
+        if (isInitial) setLoadError('Please sign in to view this conversation.');
+        return;
+      }
 
       const [orderData, msgData, profileData] = await Promise.all([
         fetchOrderById(token, orderId),
@@ -70,15 +77,20 @@ export default function ChatScreen() {
 
       setOrder(orderData);
       setMessages(msgData);
+      setLoadError(null);
       if (profileData) {
         setMyProfile(profileData);
       }
     } catch (err) {
-      console.warn('[Chat load error]', err);
+      const msg = err instanceof Error ? err.message : 'Could not load conversation.';
+      console.warn('[Chat load error]', msg);
+      if (isInitial) {
+        setLoadError(msg);
+      }
     } finally {
       if (isInitial) setLoading(false);
     }
-  }, [orderId, getToken]);
+  }, [orderId]);
 
   useEffect(() => {
     loadData(true);
@@ -97,8 +109,8 @@ export default function ChatScreen() {
     setSending(true);
 
     try {
-      const token = await getToken();
-      if (!token) throw new Error('Not authenticated.');
+      const token = await getTokenRef.current();
+      if (!token) throw new Error('Not authenticated. Please sign in again.');
 
       const isBuyer = myProfile?.id === order?.buyerId;
       const receiverId = isBuyer ? (order?.sellerId ?? '') : (order?.buyerId ?? '');
@@ -119,9 +131,11 @@ export default function ChatScreen() {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 100);
     } catch (err) {
-      console.warn('[Send message error]', err);
+      const msg = err instanceof Error ? err.message : 'Could not send message.';
+      console.warn('[Send message error]', msg);
       // Restore input if send failed
       setInputText(trimmed);
+      Alert.alert('Message Not Sent', msg);
     } finally {
       setSending(false);
     }
@@ -214,6 +228,23 @@ export default function ChatScreen() {
         {loading ? (
           <View style={styles.centerBox}>
             <RemyMascot state="loading" status="Loading conversation..." />
+          </View>
+        ) : loadError && !order ? (
+          <View style={styles.centerBox}>
+            <View style={styles.emptyIcon}>
+              <AppIcon name="warning" size={40} tint="errorText" />
+            </View>
+            <Text style={[Typography.h3, styles.emptyTitle]}>Could Not Open Chat</Text>
+            <Text style={[Typography.caption, styles.emptyText]}>{loadError}</Text>
+            <Pressable
+              style={styles.emptyPromptChip}
+              onPress={() => {
+                setLoading(true);
+                loadData(true);
+              }}
+            >
+              <Text style={styles.emptyPromptText}>Tap to Retry</Text>
+            </Pressable>
           </View>
         ) : messages.length === 0 ? (
           <View style={styles.centerBox}>

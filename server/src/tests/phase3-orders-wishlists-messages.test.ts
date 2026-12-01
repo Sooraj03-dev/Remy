@@ -36,11 +36,16 @@ describe('Phase 3 — Orders, Wishlists and Communication Suite', () => {
   let createdProductId: string;
   let secondProductId: string;
   let createdOrderId: string;
+  let inquiryOrderId: string;
 
   // Cleanup all test records created during testing
   after(async () => {
     try {
       const db = getDb();
+      if (inquiryOrderId) {
+        await db.delete(messages).where(eq(messages.orderId, inquiryOrderId));
+        await db.delete(orders).where(eq(orders.id, inquiryOrderId));
+      }
       if (createdOrderId) {
         await db.delete(messages).where(eq(messages.orderId, createdOrderId));
         await db.delete(orders).where(eq(orders.id, createdOrderId));
@@ -551,6 +556,103 @@ describe('Phase 3 — Orders, Wishlists and Communication Suite', () => {
       prodRecord.status,
       'available',
       'Cancelled order must revert product status to available so it can be re-purchased',
+    );
+  });
+
+  // Test 13: POST /api/messages/start creates inquiry conversation and prevents duplicates
+  test('13. POST /api/messages/start initiates inquiry chat, reuses existing thread, and enforces auth', async () => {
+    // 1. Unauthenticated request must return 401 JSON (never 302 or 404)
+    const unauthRes = await fetch(`${baseUrl}/messages/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: secondProductId }),
+    });
+    assert.strictEqual(unauthRes.status, 401);
+    const unauthBody = await unauthRes.json();
+    assert.strictEqual(unauthBody.error, 'UNAUTHORIZED');
+
+    // 2. Seller cannot start chat on own listing
+    const selfRes = await fetch(`${baseUrl}/messages/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-user-id': sellerClerkId,
+        'x-test-user-role': 'student',
+      },
+      body: JSON.stringify({ productId: secondProductId }),
+    });
+    assert.strictEqual(selfRes.status, 400);
+    const selfBody = await selfRes.json();
+    assert.strictEqual(selfBody.error, 'CANNOT_CHAT_WITH_SELF');
+
+    // 3. Buyer initiates new inquiry conversation on secondProductId
+    const startRes = await fetch(`${baseUrl}/messages/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-user-id': buyerClerkId,
+        'x-test-user-role': 'student',
+      },
+      body: JSON.stringify({ productId: secondProductId }),
+    });
+    assert.strictEqual(startRes.status, 201);
+    const startBody = await startRes.json();
+    assert.strictEqual(startBody.success, true);
+    assert.strictEqual(startBody.data.isNew, true);
+    assert.ok(startBody.data.orderId);
+    inquiryOrderId = startBody.data.orderId;
+
+    // 4. Subsequent click reuses existing conversation without creating duplicate
+    const reuseRes = await fetch(`${baseUrl}/messages/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-user-id': buyerClerkId,
+        'x-test-user-role': 'student',
+      },
+      body: JSON.stringify({ productId: secondProductId }),
+    });
+    assert.strictEqual(reuseRes.status, 200);
+    const reuseBody = await reuseRes.json();
+    assert.strictEqual(reuseBody.success, true);
+    assert.strictEqual(reuseBody.data.isNew, false);
+    assert.strictEqual(reuseBody.data.orderId, inquiryOrderId);
+
+    // 5. Inquiry appears in conversations inbox and message history includes isMine
+    const msgRes = await fetch(`${baseUrl}/messages/order/${inquiryOrderId}`, {
+      headers: {
+        'x-test-user-id': buyerClerkId,
+        'x-test-user-role': 'student',
+      },
+    });
+    assert.strictEqual(msgRes.status, 200);
+    const msgBody = await msgRes.json();
+    assert.strictEqual(msgBody.data.length >= 1, true);
+    assert.strictEqual(msgBody.data[0].isMine, true);
+
+    const convRes = await fetch(`${baseUrl}/messages/conversations`, {
+      headers: {
+        'x-test-user-id': buyerClerkId,
+        'x-test-user-role': 'student',
+      },
+    });
+    const convBody = await convRes.json();
+    assert.strictEqual(
+      convBody.data.some((c: { orderId: string }) => c.orderId === inquiryOrderId),
+      true,
+    );
+
+    // 6. Inquiry order does not appear in My Orders purchases/sales lists
+    const buyerOrdersRes = await fetch(`${baseUrl}/orders`, {
+      headers: {
+        'x-test-user-id': buyerClerkId,
+        'x-test-user-role': 'student',
+      },
+    });
+    const buyerOrdersBody = await buyerOrdersRes.json();
+    assert.strictEqual(
+      buyerOrdersBody.data.some((o: { id: string }) => o.id === inquiryOrderId),
+      false,
     );
   });
 });
